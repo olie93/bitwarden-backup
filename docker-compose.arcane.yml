@@ -1,0 +1,221 @@
+# Container console logs to the private VPS collector; bounded local cache retained.
+x-application-logging: &application-logging
+  driver: syslog
+  options:
+    syslog-address: "udp://172.16.16.3:1514"
+    syslog-format: "rfc5424micro"
+    tag: "{{.Name}}"
+    mode: non-blocking
+    max-buffer-size: "1m"
+    cache-disabled: "false"
+    cache-max-size: "5m"
+    cache-max-file: "2"
+    cache-compress: "true"
+
+
+services:
+
+  # ==========================================
+  # REDIS
+  # ==========================================
+  redis:
+    image: redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    container_name: bitwarden-backup-redis
+    logging: *application-logging
+    restart: unless-stopped
+
+    command: redis-server --appendonly yes
+
+    volumes:
+      - bitwardenredis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+    networks:
+      - BitWarden-Net
+
+
+  # ==========================================
+  # BITWARDEN BACKUP API
+  # ==========================================
+  api:
+    image: ghcr.io/olie93/bitwarden-backup-api@sha256:cba4e80d5b092820d6c5f6e60cfb60565d3a5944ecb7760ded6167d930ac3541
+    container_name: bitwarden-backup-api
+    logging: *application-logging
+    restart: unless-stopped
+
+    environment:
+      # Application
+      PYTHONPATH: /app
+      REDIS_URL: redis://redis.:6379/0
+
+      # Bitwarden authentication
+      BW_CLIENTID: ${BW_CLIENTID}
+      BW_CLIENTSECRET: ${BW_CLIENTSECRET}
+      BW_PASSWORD: ${BW_PASSWORD}
+
+      # Backup encryption
+      ENCRYPTION_PASSWORD: ${ENCRYPTION_PASSWORD}
+
+      # Remote backup storage
+      RCLONE_CONFIG_BASE64: ${RCLONE_CONFIG_BASE64}
+
+      # API authentication
+      API_TOKEN: ${API_TOKEN}
+
+      # Reverse proxy configuration
+      API_ALLOWED_HOSTS: ${API_ALLOWED_HOSTS}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS}
+
+      # Backup configuration
+      BACKUP_PATH: ${BACKUP_PATH:-bitwarden-backup}
+      EXPORT_ORGANIZATIONS: ${EXPORT_ORGANIZATIONS:-false}
+
+     # Backup notifications
+      APPRISE_URLS: ${APPRISE_URLS:-}
+
+      # Security
+      API_ALLOW_BACKUP_DECRYPTION: "false"
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://localhost:5050/
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    networks:
+      - BitWarden-Net
+
+    command:
+      - uvicorn
+      - api.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5050"
+
+
+  # ==========================================
+  # BITWARDEN BACKUP WEB INTERFACE
+  # ==========================================
+  ui:
+    image: ghcr.io/olie93/bitwarden-backup-ui@sha256:85e20a9509c5a983d9916ad822deb5ffcde174ec77ae74553839fe9054b906fe
+    container_name: bitwarden-backup-ui
+    logging: *application-logging
+    restart: unless-stopped
+
+    ports:
+      - "192.168.20.10:3000:80"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    networks:
+      - BitWarden-Net
+  # ==========================================
+  # VAULTSYNC BACKUP SCHEDULER
+  # ==========================================
+  scheduler:
+    image: alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    container_name: bitwarden-backup-scheduler
+    logging: *application-logging
+    restart: unless-stopped
+
+    environment:
+      TZ: Europe/London
+      API_TOKEN: ${API_TOKEN:-}
+      BITWARDEN_SCHEDULER_ENABLED: ${BITWARDEN_SCHEDULER_ENABLED:-false}
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    networks:
+      - BitWarden-Net
+
+    entrypoint: ["/bin/sh", "-ec"]
+
+    command:
+      - |
+        if [ "${BITWARDEN_SCHEDULER_ENABLED}" != "true" ]; then
+          echo "Backup scheduler paused for migration verification"
+          exec tail -f /dev/null
+        fi
+
+        # Install curl and timezone data
+        apk add --no-cache curl tzdata
+
+        # Create backup trigger script
+        cat > /usr/local/bin/trigger-backup <<'EOF'
+        #!/bin/sh
+        set -eu
+
+        echo "[$(date -Is)] Triggering VaultSync backup"
+
+        curl --fail-with-body \
+          --silent \
+          --show-error \
+          --connect-timeout 10 \
+          --max-time 60 \
+          -X POST \
+          -H "Authorization: Bearer $${API_TOKEN}" \
+          http://api:5050/api/v1/jobs/trigger
+
+        echo
+        echo "[$(date -Is)] Backup job submitted"
+        EOF
+
+        chmod 700 /usr/local/bin/trigger-backup
+
+        # Schedule daily backup at 03:00
+        echo '0 3 * * * /usr/local/bin/trigger-backup >> /proc/1/fd/1 2>&1' \
+          > /etc/crontabs/root
+
+        echo "VaultSync scheduler running - daily at 03:00"
+
+        # Start cron in foreground
+        exec crond -f -l 8
+
+# ==========================================
+# NETWORKS
+# ==========================================
+networks:
+  BitWarden-Net:
+    external: true
+    name: BitWarden-Net
+
+# ==========================================
+# PERSISTENT STORAGE
+# ==========================================
+volumes:
+
+  bitwardenredis_data:
+    external: true
+    name: bitwarden-backup_bitwardenredis_data
