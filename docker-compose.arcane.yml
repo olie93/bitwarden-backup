@@ -73,7 +73,7 @@ services:
       API_CORS_ORIGINS: ${API_CORS_ORIGINS}
 
       # Backup configuration
-      BACKUP_PATH: "${ARCANE_BITWARDEN_BACKUP_PATH}"
+      BACKUP_PATH: "${BACKUP_PATH}"
       EXPORT_ORGANIZATIONS: ${EXPORT_ORGANIZATIONS:-false}
 
      # Backup notifications
