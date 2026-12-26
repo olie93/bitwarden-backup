@@ -21,6 +21,7 @@ RUN npm run build
 # PRODUCTION NGINX WEB SERVER
 # ==========================================
 FROM nginx:alpine
+RUN apk upgrade --no-cache
 
 # Vite is configured to output to /build
 COPY --from=builder /app/ui/build/ /usr/share/nginx/html/

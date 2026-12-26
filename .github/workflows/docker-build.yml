@@ -17,6 +17,11 @@ on:
       - "setup-rclone.sh"
       - ".github/workflows/docker-build.yml"
 
+  pull_request:
+    paths:
+      - 'Dockerfile.api'
+      - 'Dockerfile.frontend'
+      - '.github/workflows/docker-build.yml'
   workflow_dispatch:
 
 permissions:
@@ -24,7 +29,28 @@ permissions:
   packages: write
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check runtime packages and tools without publishing
+        run: |
+          docker build --pull --no-cache -f Dockerfile.api -t vaultsync-api:test .
+          docker run --rm vaultsync-api:test sh -ec '
+            if dpkg-query -W linux-libc-dev >/dev/null 2>&1; then exit 1; fi
+            bw --version
+            rclone version
+            python3 -c "import fastapi, uvicorn, apprise"
+          '
+          docker build --pull -f Dockerfile.frontend -t vaultsync-ui:test .
+
   build:
+    if: github.event_name != 'pull_request'
     name: Build ${{ matrix.service }}
     runs-on: ubuntu-latest
 
@@ -66,5 +92,5 @@ jobs:
             ghcr.io/olie93/${{ matrix.image }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/olie93/bitwarden-backup
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          pull: true
+          no-cache: true
