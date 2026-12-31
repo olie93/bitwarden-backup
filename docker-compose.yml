@@ -44,7 +44,7 @@ services:
   # BITWARDEN BACKUP API
   # ==========================================
   api:
-    image: ghcr.io/olie93/bitwarden-backup-api@sha256:835e23db39d5928a873cdcb3e022a59b9a2577562f62eb7a96fb7f6d8781c6b2
+    image: ghcr.io/olie93/bitwarden-backup-api@sha256:4ff6c1f6a09be31f195e9b4a0a039956aa154cd1393aa083b31e2811305cf635
     container_name: bitwarden-backup-api
     logging: *application-logging
     restart: unless-stopped
@@ -125,7 +125,7 @@ services:
   # BITWARDEN BACKUP WEB INTERFACE
   # ==========================================
   ui:
-    image: ghcr.io/olie93/bitwarden-backup-ui@sha256:a5fd90ea46b97d5fe8a910ec7d7faca6ac6916e8ef817f131fa2100d7934ca7b
+    image: ghcr.io/olie93/bitwarden-backup-ui@sha256:c9159020de5ef6eda110b693c66970d8176f3123249aaeaad1a7e90bed086dc3
     container_name: bitwarden-backup-ui
     logging: *application-logging
     restart: unless-stopped
