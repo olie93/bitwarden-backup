@@ -1,0 +1,17 @@
+{
+  "private": true,
+  "dependencies": {
+    "@bitwarden/cli": "2026.11.2",
+    "semver": "^7.8.6"
+  },
+  "overrides": {
+    "node-forge": "1.5.0",
+    "multer": "2.5.0",
+    "cross-spawn": "7.1.2",
+    "semver": "$semver",
+    "papaparse": "5.7.1",
+    "parse5": "8.1.1",
+    "tmp": "^0.2.6",
+    "koa": "^3.3.1"
+  }
+}
