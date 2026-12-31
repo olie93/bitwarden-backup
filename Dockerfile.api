@@ -6,6 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+COPY cli-runtime/package*.json /opt/bitwarden/
 # Install all dependencies in a single RUN layer
 RUN apt-get update && apt-get upgrade -y && \
     apt-get install -y --no-install-recommends \
@@ -23,10 +24,11 @@ RUN apt-get update && apt-get upgrade -y && \
     apt-get install -y nodejs && \
     # Install Apprise using pip (with --break-system-packages for Debian 12)
     pip3 install apprise --break-system-packages && \
-    # Install Bitwarden CLI via npm (works on all architectures)
-    npm cache clean --force && \
-    npm install -g semver && \
-    npm install -g @bitwarden/cli && \
+    # Keep the CLI dependency tree locked and omit npm's own bundled packages.
+    npm ci --prefix /opt/bitwarden --omit=dev --ignore-scripts --no-audit --no-fund && \
+    ln -s /opt/bitwarden/node_modules/.bin/bw /usr/local/bin/bw && \
+    ln -s /opt/bitwarden/node_modules/.bin/semver /usr/local/bin/semver && \
+    rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx && \
     # Install rclone (auto-detect architecture)
     curl https://rclone.org/install.sh | bash && \
     # Keep compilers and Linux development headers out of the runtime.
@@ -60,6 +62,16 @@ RUN mkdir -p /app/logs && \
 
 # Switch to non-root user
 USER apiuser
+
+# Exercise the exact image that will be published, without real vault data.
+RUN set -eu; export BITWARDENCLI_APPDATA_DIR="$(mktemp -d)"; \
+    bw --version; bw status | grep -q unauthenticated; \
+    test "$(printf test | bw encode)" = dGVzdA==; \
+    semver 1.2.3; rclone version; \
+    python3 -c "import fastapi, uvicorn, apprise"; \
+    cd /opt/bitwarden; \
+    node -e 'const {JSDOM}=require("jsdom"); if(new JSDOM("<p>ok</p>").window.document.querySelector("p").textContent!=="ok") process.exit(1); require("node-forge"); require("multer"); require("koa");'; \
+    rm -r "$BITWARDENCLI_APPDATA_DIR"
 
 # Expose the port
 EXPOSE 5050

@@ -9,6 +9,7 @@ on:
       - "api/**"
       - "ui/**"
       - "scripts/**"
+      - "cli-runtime/**"
       - "Dockerfile.api"
       - "Dockerfile.frontend"
       - "nginx.conf"
@@ -19,6 +20,7 @@ on:
 
   pull_request:
     paths:
+      - 'cli-runtime/**'
       - 'Dockerfile.api'
       - 'Dockerfile.frontend'
       - '.github/workflows/docker-build.yml'
