@@ -3,12 +3,14 @@ WORKDIR /src
 ENV CGO_ENABLED=0
 # Keep the stable rclone release and update only the affected Go modules and their requirements.
 RUN git init . && git remote add origin https://github.com/rclone/rclone.git \
-    && git fetch --depth 1 origin 90b51bb9bccc1df9ab0edb9524b30345315ab00b \
-    && git checkout --detach FETCH_HEAD \
+    && git fetch --depth 1 origin tag v1.76.1 \
+    && git checkout --detach v1.76.1 \
+    && test "$(git rev-parse HEAD)" = 90b51bb9bccc1df9ab0edb9524b30345315ab00b \
     && go get golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 \
     && go mod verify \
     && go build -trimpath -ldflags="-s -w -X github.com/rclone/rclone/fs.Version=v1.76.1" -o /rclone . \
     && go version -m /rclone > /modules.txt \
+    && grep -E 'mod[[:space:]]+github.com/rclone/rclone[[:space:]]+v1\.76\.1(\+dirty)?[[:space:]]*$' /modules.txt \
     && grep -E 'golang.org/x/net[[:space:]]+v0\.64\.0[[:space:]]' /modules.txt \
     && grep -E 'golang.org/x/crypto[[:space:]]+v0\.60\.0[[:space:]]' /modules.txt \
     && mkdir /tmp/input && echo roundtrip > /tmp/input/check.txt \
